@@ -30,27 +30,76 @@ object AgentLauncher {
     /** Shared by every IDE, like `acp.json` itself: the last IDE to start writes it. */
     private val hostDir: Path = AcpConfigFile.path.resolveSibling(DIR_NAME)
 
-    /** The launcher's path on the host, or null when it could not be written. */
-    fun writeHost(runtime: NodeRuntime, npxArgs: List<String>): Path? = runCatching {
+    /**
+     * Air lists Claude Code sessions from `~/.claude` itself and asks the agent for the same
+     * ones, so each shows up twice. On, the agent no longer offers its list to Air. Off by
+     * default: whether Air then drops the second row is up to Air.
+     *
+     * A file next to the launcher, not a setting of the IDE: all IDEs start the agent through
+     * that one launcher, and one with the setting off would undo it for the others.
+     */
+    fun isSessionListHidden(directory: Path = hostDir): Boolean = directory.resolve(HIDE_SESSION_LIST_NAME).exists()
+
+    /** False when it could not be saved. Not a throw: the settings page has more to do before it reports that. */
+    fun setSessionListHidden(hidden: Boolean, directory: Path = hostDir): Boolean {
+        val flag = directory.resolve(HIDE_SESSION_LIST_NAME)
+        return runCatching {
+            if (!hidden) {
+                Files.deleteIfExists(flag)
+            } else if (!flag.exists()) {
+                Files.createDirectories(directory)
+                flag.writeText("")
+            }
+        }.onFailure { LOG.warn("Could not change $flag", it) }.isSuccess
+    }
+
+    /** [hidesSessionList] is what the launcher does, not what was asked for. */
+    class HostLauncher(val path: Path, val hidesSessionList: Boolean)
+
+    /**
+     * The launcher on the host, or null when it could not be written.
+     *
+     * With [hideSessionList] the agent starts behind `session-list-filter.cjs`, which says
+     * why. Opt-in, because the filter is one more process between the IDE and the agent.
+     * Without the filter's file the launcher is written all the same: the login button
+     * depends on it.
+     */
+    fun writeHost(
+        runtime: NodeRuntime,
+        npxArgs: List<String>,
+        hideSessionList: Boolean,
+        directory: Path = hostDir,
+    ): HostLauncher? = runCatching {
         val windows = System.getProperty("os.name").orEmpty().startsWith("Windows")
-        val launcher = hostDir.resolve(if (windows) "agent.cmd" else "agent")
+        val launcher = directory.resolve(if (windows) "agent.cmd" else "agent")
+        val filter = if (hideSessionList) writeFilter(directory) else null
+        val nodeArgs = listOfNotNull(filter?.toString()) + npxArgs
         val content = if (windows) {
-            windowsLauncher(runtime.node.toString(), runtime.binDir.toString(), npxArgs)
+            windowsLauncher(runtime.node.toString(), runtime.binDir.toString(), nodeArgs)
         } else {
-            posixLauncher(runtime.node.toString(), runtime.binDir.toString(), npxArgs)
+            posixLauncher(runtime.node.toString(), runtime.binDir.toString(), nodeArgs)
         }
+        replaceIfChanged(launcher, content, executable = true)
+        HostLauncher(launcher, hidesSessionList = filter != null)
+    }.onFailure { LOG.warn("Could not write the agent launcher in $directory", it) }.getOrNull()
+
+    /** Copied out of the plugin jar, because node cannot run a script from inside one. */
+    private fun writeFilter(directory: Path): Path? = runCatching {
+        val resource = checkNotNull(AgentLauncher::class.java.getResource(FILTER_NAME)) { "$FILTER_NAME is missing" }
+        directory.resolve(FILTER_NAME).also { replaceIfChanged(it, resource.readText(), executable = false) }
+    }.onFailure { LOG.warn("Could not write $FILTER_NAME in $directory; the session list stays visible", it) }.getOrNull()
+
+    private fun replaceIfChanged(file: Path, content: String, executable: Boolean) {
         // Left alone when unchanged: cmd.exe reads a batch file line by line while it runs,
         // so rewriting one a running agent was started from can make it run a fragment.
-        if (!launcher.exists() || launcher.readText() != content) {
-            Files.createDirectories(hostDir)
-            // Renamed into place, so a running script keeps reading the file it opened.
-            val temporary = Files.createTempFile(hostDir, "agent", ".tmp")
-            temporary.writeText(content)
-            temporary.toFile().setExecutable(true, false)
-            Files.move(temporary, launcher, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        }
-        launcher
-    }.onFailure { LOG.warn("Could not write the agent launcher in $hostDir", it) }.getOrNull()
+        if (file.exists() && file.readText() == content) return
+        Files.createDirectories(file.parent)
+        // Renamed into place, so a running script keeps reading the file it opened.
+        val temporary = Files.createTempFile(file.parent, "agent", ".tmp")
+        temporary.writeText(content)
+        if (executable) temporary.toFile().setExecutable(true, false)
+        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
 
     /**
      * Writes the launcher inside a WSL distribution and returns its path there, or null.
@@ -90,6 +139,9 @@ object AgentLauncher {
      * `@echo off` comes first because stdout is the agent's JSON-RPC channel: an echoed
      * command line would be read as a broken message. `%` is doubled because cmd expands
      * it even inside quotes.
+     *
+     * `test/session-list-filter.cjs` runs a copy of this form on Windows, where CI has no IDE
+     * to build the plugin with: change both together.
      */
     internal fun windowsLauncher(node: String, binDir: String, npxArgs: List<String>): String = buildString {
         append("@echo off\r\n")
@@ -118,6 +170,8 @@ object AgentLauncher {
     private fun cmdEscape(value: String): String = value.replace("%", "%%")
 
     private const val DIR_NAME = "claude-subscription"
+    private const val HIDE_SESSION_LIST_NAME = "hide-session-list"
+    private const val FILTER_NAME = "session-list-filter.cjs"
     private const val LAUNCHER_MARKER = "__ACP_LAUNCHER__="
     private const val HEREDOC_END = "__ACP_LAUNCHER_END__"
     private val HEADER = """

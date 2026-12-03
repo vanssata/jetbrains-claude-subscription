@@ -66,7 +66,7 @@ Updates then arrive like for any other plugin.
 
 **B. From the release zip.** Download
 
-**[⬇ jetbrains-claude-subscription-0.5.2.zip](https://github.com/vanssata/jetbrains-claude-subscription/releases/download/v0.5.2/jetbrains-claude-subscription-0.5.2.zip)**
+**[⬇ jetbrains-claude-subscription-0.6.0.zip](https://github.com/vanssata/jetbrains-claude-subscription/releases/download/v0.6.0/jetbrains-claude-subscription-0.6.0.zip)**
 — or the newest zip from the [releases page](https://github.com/vanssata/jetbrains-claude-subscription/releases).
 
 In the IDE open `Settings → Plugins → ⚙ → Install Plugin from Disk…`, choose the zip
@@ -194,7 +194,7 @@ and the script it names, `~/.jetbrains/claude-subscription/agent` (`agent.cmd` o
 #!/bin/sh
 PATH='<node bin>':"$PATH"
 export PATH
-exec '<node>' '<npx-cli.js>' '--prefix' '<npm global prefix>' '-y' '@agentclientprotocol/claude-agent-acp@0.100.0' "$@"
+exec '<node>' '<npx-cli.js>' '--prefix' '<npm global prefix>' '-y' '@agentclientprotocol/claude-agent-acp@0.114.0' "$@"
 ```
 
 The file is **merged**, never overwritten — other agents and `default_mcp_settings`
@@ -287,8 +287,26 @@ Renaming the agent removes the entries under the old name, WSL ones included. St
 | --- | --- | --- |
 | `manageAgent` | `true` | Turn off to stop the plugin touching `acp.json` and manage the entry yourself. |
 | `displayName` | `Claude Subscription` | Also determines the agent id the IDE derives, which chat history and per-agent session options follow. Renaming it starts the agent over. |
-| `packageSpec` | `@agentclientprotocol/claude-agent-acp@0.100.0` | Pinned deliberately — the guard being worked around lives in this package. |
+| `packageSpec` | `@agentclientprotocol/claude-agent-acp@0.114.0` | Pinned deliberately — the guard being worked around lives in this package. |
 | `model` | *(blank)* | Starting model for the IDE session, written to the agent's `env` as `ANTHROPIC_MODEL` (e.g. `opus`). Blank means the `model` from `~/.claude/settings.json`. |
+
+**Hide this agent's session list from Air** is the exception: all IDEs start the agent through
+the same launcher, so they share the setting. It is on when the file
+`~/.jetbrains/claude-subscription/hide-session-list` exists. An IDE that still has version 0.5.2
+or older of the plugin ignores it and turns it off in the launcher each time it starts, until an
+IDE with a newer version starts.
+
+> [!IMPORTANT]
+> **If Air lists your Claude sessions twice:**
+>
+> - The setting is off by default. Turn it on in **Settings → Tools → Subscription ACP Agent**,
+>   then restart the IDE.
+> - It can only hide sessions you have not opened through this agent yet. Opening one makes Air
+>   keep its own copy, which stays listed. To avoid new copies, open existing sessions from the
+>   Claude Code row (the one with the Claude icon).
+> - **Do not delete a duplicate row.** Both rows stand for the same conversation in `~/.claude`,
+>   so deleting one may delete the conversation itself. Archive it instead, and try that on one
+>   session first to check that the other row stays.
 
 `model` exists because `~/.claude/settings.json` is shared with the CLI. Use it when the IDE
 should start on a different model than the terminal does. It only sets the main session.
@@ -319,7 +337,13 @@ agent appears.
   [WSL projects](#wsl-projects)).
 - **Sessions are listed twice in Air's Agent Sessions.** Air lists Claude Code sessions
   from `~/.claude` itself and asks this agent for the same ones, and does not merge the
-  two. The package offers no way to turn its listing off; this needs a fix in Air.
+  two. The package offers no way to turn its listing off; the real fix belongs in Air.
+  Until then, try **Hide this agent's session list from Air** in the settings. It starts
+  the agent behind a small filter (`~/.jetbrains/claude-subscription/session-list-filter.cjs`)
+  that removes the listing from what the agent tells Air it supports. AI Assistant keeps
+  its history, and WSL agents are not filtered. The setting is experimental: sessions Air
+  started or opened through this agent may stay listed twice. Read the important note under
+  [Settings](#settings) before you remove a duplicate.
 - **Two agents in the picker with WSL.** `acp.json` has one `command` per entry and no
   way to tell the IDE which entry belongs to which machine, so both are listed everywhere.
 - **Unsupported by JetBrains.** They disabled this deliberately in their bundled entry.
