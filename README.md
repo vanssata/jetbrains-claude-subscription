@@ -66,7 +66,7 @@ Updates then arrive like for any other plugin.
 
 **B. From the release zip.** Download
 
-**[⬇ jetbrains-claude-subscription-0.5.2.zip](https://github.com/vanssata/jetbrains-claude-subscription/releases/download/v0.5.2/jetbrains-claude-subscription-0.5.2.zip)**
+**[⬇ jetbrains-claude-subscription-0.6.0.zip](https://github.com/vanssata/jetbrains-claude-subscription/releases/download/v0.6.0/jetbrains-claude-subscription-0.6.0.zip)**
 — or the newest zip from the [releases page](https://github.com/vanssata/jetbrains-claude-subscription/releases).
 
 In the IDE open `Settings → Plugins → ⚙ → Install Plugin from Disk…`, choose the zip
@@ -194,7 +194,7 @@ and the script it names, `~/.jetbrains/claude-subscription/agent` (`agent.cmd` o
 #!/bin/sh
 PATH='<node bin>':"$PATH"
 export PATH
-exec '<node>' '<npx-cli.js>' '--prefix' '<npm global prefix>' '-y' '@agentclientprotocol/claude-agent-acp@0.100.0' "$@"
+exec '<node>' '<npx-cli.js>' '--prefix' '<npm global prefix>' '-y' '@agentclientprotocol/claude-agent-acp@0.114.0' "$@"
 ```
 
 The file is **merged**, never overwritten — other agents and `default_mcp_settings`
@@ -287,7 +287,7 @@ Renaming the agent removes the entries under the old name, WSL ones included. St
 | --- | --- | --- |
 | `manageAgent` | `true` | Turn off to stop the plugin touching `acp.json` and manage the entry yourself. |
 | `displayName` | `Claude Subscription` | Also determines the agent id the IDE derives, which chat history and per-agent session options follow. Renaming it starts the agent over. |
-| `packageSpec` | `@agentclientprotocol/claude-agent-acp@0.100.0` | Pinned deliberately — the guard being worked around lives in this package. |
+| `packageSpec` | `@agentclientprotocol/claude-agent-acp@0.114.0` | Pinned deliberately — the guard being worked around lives in this package. |
 | `model` | *(blank)* | Starting model for the IDE session, written to the agent's `env` as `ANTHROPIC_MODEL` (e.g. `opus`). Blank means the `model` from `~/.claude/settings.json`. |
 
 **Hide this agent's session list from Air** is the exception: all IDEs start the agent through
