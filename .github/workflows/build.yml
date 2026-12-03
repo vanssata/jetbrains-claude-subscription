@@ -110,6 +110,18 @@ jobs:
           path: build/distributions/*.zip
           if-no-files-found: error
 
+  session-list-filter:
+    # Processes are stopped differently on Windows, and nobody develops the plugin there.
+    name: Session list filter on Windows
+    runs-on: windows-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node test/session-list-filter.cjs
+
   draft-release:
     # A draft, not a published release: publishing is what starts "Verify release", and
     # the IDE downloads from the release as soon as updatePlugins.xml on master names it.

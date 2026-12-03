@@ -3,6 +3,7 @@ package dev.vanssa.claudeacp
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.options.BoundConfigurable
+import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.ui.components.JBCheckBox
@@ -23,7 +24,11 @@ class ClaudeAcpConfigurable : BoundConfigurable("Subscription ACP Agent") {
     private val names = mutableMapOf<String, String>()
     private var modelCombo: ComboBox<String>? = null
 
+    /** Kept here because the IDE keeps asking an open page whether it changed, and the setting is a file. */
+    private var sessionListHidden = false
+
     override fun createPanel(): DialogPanel {
+        sessionListHidden = AgentLauncher.isSessionListHidden()
         showModels(settings.knownModels)
         refreshModels()
         return createSettingsPanel()
@@ -68,6 +73,14 @@ class ClaudeAcpConfigurable : BoundConfigurable("Subscription ACP Agent") {
                         { settings.state.packageSpec = it.trim().ifEmpty { ClaudeAcpSettings.DEFAULT_PACKAGE_SPEC } },
                     )
                     .comment("Pinned on purpose. Default: ${ClaudeAcpSettings.DEFAULT_PACKAGE_SPEC}")
+            }
+            row {
+                checkBox("Hide this agent's session list from Air (experimental)")
+                    .bindSelected(::sessionListHidden)
+                    .comment(
+                        "Air also lists Claude sessions from ~/.claude, so each one appears twice. " +
+                            "AI Assistant and WSL agents are not affected. Shared by all your IDEs.",
+                    )
             }
         }.enabledIf(manage.selected)
         row {
@@ -115,9 +128,23 @@ class ClaudeAcpConfigurable : BoundConfigurable("Subscription ACP Agent") {
 
     override fun apply() {
         val previousName = settings.displayName
+        val wasHidden = sessionListHidden
         super.apply()
-        if (!settings.state.manageAgent) return
+        val saved = sessionListHidden == wasHidden || AgentLauncher.setSessionListHidden(sessionListHidden)
+        // Back to what is on disk, so the page still counts as changed and Apply can be retried.
+        if (!saved) sessionListHidden = wasHidden
 
+        if (settings.state.manageAgent) provisionInBackground(previousName)
+        // Last, because the other fields are saved and have to take effect.
+        if (!saved) {
+            throw ConfigurationException(
+                "Could not save \"Hide this agent's session list from Air\" in ~/.jetbrains/claude-subscription. " +
+                    "The other settings were saved.",
+            )
+        }
+    }
+
+    private fun provisionInBackground(previousName: String) {
         ApplicationManager.getApplication().executeOnPooledThread {
             // Entries are keyed by display name, so a rename would otherwise leave the old
             // agent behind in the picker, still pointing at the old command.

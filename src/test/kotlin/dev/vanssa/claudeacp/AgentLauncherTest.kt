@@ -1,11 +1,14 @@
 package dev.vanssa.claudeacp
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import kotlin.io.path.createDirectory
+import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
@@ -66,6 +69,65 @@ class AgentLauncherTest {
             """"C:\Program Files\nodejs\node.exe" "C:\Program Files\nodejs\node_modules\npm\bin\npx-cli.js" """ +
                 """"--prefix" "C:\Users\100%%\npm" "-y" "pkg@1" %*""",
             lines.last(),
+        )
+    }
+
+    /** Off is the default, and the launcher must then not differ from one without the setting. */
+    @Test
+    fun `the session list filter is in the launcher only when asked for`(@TempDir dir: Path) {
+        assumeTrue(posix)
+        val bin = Path.of("/opt/node/bin")
+        val runtime = NodeRuntime(bin, bin.resolve("node"), Path.of("/opt/node/npx-cli.js"))
+        val npxArgs = listOf("/opt/node/npx-cli.js", "-y", "pkg@1")
+        val filter = dir.resolve("session-list-filter.cjs")
+
+        val launcher = AgentLauncher.writeHost(runtime, npxArgs, hideSessionList = false, directory = dir)!!.path
+        assertEquals(AgentLauncher.posixLauncher("/opt/node/bin/node", "/opt/node/bin", npxArgs), launcher.readText())
+        assertFalse(filter.exists())
+
+        assertTrue(AgentLauncher.writeHost(runtime, npxArgs, hideSessionList = true, directory = dir)!!.hidesSessionList)
+        assertTrue("'/opt/node/bin/node' '$filter' '/opt/node/npx-cli.js' '-y'" in launcher.readText())
+        assertTrue(filter.exists())
+        assertTrue(launcher.toFile().canExecute())
+    }
+
+    @Test
+    fun `the session list setting is kept next to the launcher`(@TempDir home: Path) {
+        val dir = home.resolve("claude-subscription")
+        assertFalse(AgentLauncher.isSessionListHidden(dir))
+
+        repeat(2) { AgentLauncher.setSessionListHidden(true, dir) }
+        assertTrue(AgentLauncher.isSessionListHidden(dir))
+
+        repeat(2) { AgentLauncher.setSessionListHidden(false, dir) }
+        assertFalse(AgentLauncher.isSessionListHidden(dir))
+    }
+
+    /** The settings page reports the failure, so it has to learn of it. */
+    @Test
+    fun `a session list setting that cannot be saved is reported`(@TempDir home: Path) {
+        val dir = home.resolve("claude-subscription")
+        assertTrue(AgentLauncher.setSessionListHidden(true, dir))
+
+        val notADirectory = home.resolve("file").apply { writeText("") }
+        assertFalse(AgentLauncher.setSessionListHidden(true, notADirectory))
+    }
+
+    /** Without a launcher the login button fails, which is worse than a session listed twice. */
+    @Test
+    fun `a filter that cannot be written does not cost the launcher`(@TempDir dir: Path) {
+        assumeTrue(posix)
+        val bin = Path.of("/opt/node/bin")
+        val runtime = NodeRuntime(bin, bin.resolve("node"), Path.of("/opt/node/npx-cli.js"))
+        val npxArgs = listOf("/opt/node/npx-cli.js", "-y", "pkg@1")
+        dir.resolve("session-list-filter.cjs").createDirectory()
+
+        val launcher = AgentLauncher.writeHost(runtime, npxArgs, hideSessionList = true, directory = dir)
+
+        assertFalse(launcher!!.hidesSessionList)
+        assertEquals(
+            AgentLauncher.posixLauncher("/opt/node/bin/node", "/opt/node/bin", npxArgs),
+            dir.resolve("agent").readText(),
         )
     }
 

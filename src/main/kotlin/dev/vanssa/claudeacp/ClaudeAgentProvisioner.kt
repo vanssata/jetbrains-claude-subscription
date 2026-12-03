@@ -87,8 +87,21 @@ class ClaudeAgentProvisioner : ProjectActivity {
         }
 
         val npxArgs = runtime.npxArgs(settings.packageSpec)
-        val launcher = AgentLauncher.writeHost(runtime, npxArgs)?.toString()
-        val entry = buildEntry(launcher, runtime.node.toString(), npxArgs, runtime.pathWithBinDir(), settings.model)
+        val hideSessionList = AgentLauncher.isSessionListHidden()
+        val launcher = AgentLauncher.writeHost(runtime, npxArgs, hideSessionList)
+        if (hideSessionList && launcher?.hidesSessionList != true) {
+            notify(
+                NotificationType.WARNING,
+                "Could not hide the session list from Air",
+                "The plugin could not write to ~/.jetbrains/claude-subscription, so Air still lists this " +
+                    "agent's sessions. The IDE log has the reason.",
+            )
+        }
+        val command = launcher?.path?.toString()
+        val entry = buildEntry(command, runtime.node.toString(), npxArgs, runtime.pathWithBinDir(), settings.model)
+        // Read by nobody. Air remembers what an agent supports, and the launcher's path is the
+        // same either way: without a change in the entry it has no reason to ask again.
+        if (launcher?.hidesSessionList == true) entry.getAsJsonObject("env").addProperty(HIDE_SESSION_LIST_MARKER, "1")
         write(settings.displayName, entry, runtime.node.toString()) {
             "Added \"${settings.displayName}\" to the AI chat agent list. " +
                 "Pick it there and authenticate with your Claude subscription."
@@ -191,6 +204,7 @@ class ClaudeAgentProvisioner : ProjectActivity {
     private companion object {
         val LOG = logger<ClaudeAgentProvisioner>()
         const val NOTIFICATION_GROUP = "Subscription ACP Agent"
+        const val HIDE_SESSION_LIST_MARKER = "CLAUDE_SUBSCRIPTION_HIDE_SESSION_LIST"
 
         /** `ProjectActivity` runs per opened project; the config is application-wide. */
         val provisionedThisSession = AtomicBoolean(false)
