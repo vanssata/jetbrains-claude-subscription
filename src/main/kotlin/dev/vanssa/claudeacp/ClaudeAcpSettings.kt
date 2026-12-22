@@ -46,7 +46,20 @@ class ClaudeAcpSettings : SimplePersistentStateComponent<ClaudeAcpSettings.State
          * a successful query, never emptied by a failed one.
          */
         var knownModels: MutableList<String> by list()
+
+        /**
+         * Extra Claude profiles, one agent each, as `name=config dir` (see [AccountProfile]).
+         * Air has no setting that switches `CLAUDE_CONFIG_DIR`, so each profile is its own
+         * entry in the agent picker.
+         */
+        var profiles: MutableList<String> by list()
     }
+
+    var profiles: List<AccountProfile>
+        get() = state.profiles.mapNotNull(AccountProfile::decode)
+        set(value) {
+            state.profiles = value.mapTo(mutableListOf()) { it.encode() }
+        }
 
     var knownModels: List<ModelChoice>
         get() = state.knownModels.mapNotNull(ModelChoice::decode)
