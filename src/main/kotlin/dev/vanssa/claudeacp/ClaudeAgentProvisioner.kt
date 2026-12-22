@@ -106,6 +106,18 @@ class ClaudeAgentProvisioner : ProjectActivity {
             "Added \"${settings.displayName}\" to the AI chat agent list. " +
                 "Pick it there and authenticate with your Claude subscription."
         }
+
+        for (profile in settings.profiles) {
+            val name = profile.agentName(settings.displayName)
+            val dir = profile.resolvedDir()
+            val own = AgentLauncher.writeHost(runtime, npxArgs, hideSessionList, profile = profile)
+            val profileEntry = buildEntry(own?.path?.toString(), runtime.node.toString(), npxArgs, runtime.pathWithBinDir(), settings.model, dir)
+            if (own?.hidesSessionList == true) profileEntry.getAsJsonObject("env").addProperty(HIDE_SESSION_LIST_MARKER, "1")
+            write(name, profileEntry, runtime.node.toString()) {
+                "Added \"$name\" to the AI chat agent list. It uses the Claude profile in $dir; " +
+                    "sign in to it once from the chat."
+            }
+        }
     }
 
     /**
@@ -172,7 +184,14 @@ class ClaudeAgentProvisioner : ProjectActivity {
      * works ([AgentLauncher] says why). Without one the entry still starts the agent the old
      * way, and only the login button fails.
      */
-    private fun buildEntry(launcher: String?, node: String, npxArgs: List<String>, path: String, model: String?): JsonObject {
+    private fun buildEntry(
+        launcher: String?,
+        node: String,
+        npxArgs: List<String>,
+        path: String,
+        model: String?,
+        configDir: String? = null,
+    ): JsonObject {
         val command = launcher ?: node
         val args = JsonArray().apply { if (launcher == null) npxArgs.forEach(::add) }
 
@@ -183,6 +202,8 @@ class ClaudeAgentProvisioner : ProjectActivity {
             // The package ranks `ANTHROPIC_MODEL` above `settings.json`'s `model`, so
             // this is the one knob that changes the IDE session without touching the CLI.
             if (model != null) addProperty("ANTHROPIC_MODEL", model)
+            // Which profile's login and settings the agent reads; the launcher sets it too.
+            if (configDir != null) addProperty("CLAUDE_CONFIG_DIR", configDir)
         }
 
         return JsonObject().apply {

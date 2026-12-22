@@ -74,6 +74,20 @@ class ClaudeAcpConfigurable : BoundConfigurable("Subscription ACP Agent") {
                     )
                     .comment("Pinned on purpose. Default: ${ClaudeAcpSettings.DEFAULT_PACKAGE_SPEC}")
             }
+            row("Extra profiles:") {
+                textArea()
+                    .rows(3)
+                    .align(AlignX.FILL)
+                    .bindText(
+                        { settings.profiles.joinToString("\n") { it.encode() } },
+                        { text -> settings.profiles = text.lines().mapNotNull(AccountProfile::decode) },
+                    )
+                    .comment(
+                        "One per line, <code>name=config directory</code>, e.g. <code>team=~/.claude-team</code>. " +
+                            "Each becomes its own agent in the picker (\"Claude Subscription (team)\") that reads " +
+                            "that directory as <code>CLAUDE_CONFIG_DIR</code> and signs in separately.",
+                    )
+            }
             row {
                 checkBox("Hide this agent's session list from Air (experimental)")
                     .bindSelected(::sessionListHidden)
@@ -128,13 +142,14 @@ class ClaudeAcpConfigurable : BoundConfigurable("Subscription ACP Agent") {
 
     override fun apply() {
         val previousName = settings.displayName
+        val previousProfiles = settings.profiles.map { it.agentName(previousName) }
         val wasHidden = sessionListHidden
         super.apply()
         val saved = sessionListHidden == wasHidden || AgentLauncher.setSessionListHidden(sessionListHidden)
         // Back to what is on disk, so the page still counts as changed and Apply can be retried.
         if (!saved) sessionListHidden = wasHidden
 
-        if (settings.state.manageAgent) provisionInBackground(previousName)
+        if (settings.state.manageAgent) provisionInBackground(previousName, previousProfiles)
         // Last, because the other fields are saved and have to take effect.
         if (!saved) {
             throw ConfigurationException(
@@ -144,13 +159,16 @@ class ClaudeAcpConfigurable : BoundConfigurable("Subscription ACP Agent") {
         }
     }
 
-    private fun provisionInBackground(previousName: String) {
+    private fun provisionInBackground(previousName: String, previousProfiles: List<String>) {
         ApplicationManager.getApplication().executeOnPooledThread {
             // Entries are keyed by display name, so a rename would otherwise leave the old
             // agent behind in the picker, still pointing at the old command.
             if (previousName != settings.displayName) {
                 AcpConfigFile.removeAgents { it == previousName || isWslAgentName(it, previousName) }
             }
+            // A profile dropped from the list, or renamed along with the agent, must leave the picker.
+            val kept = settings.profiles.map { it.agentName(settings.displayName) }.toSet()
+            AcpConfigFile.removeAgents { it in previousProfiles && it !in kept }
             ClaudeAgentProvisioner().provision()
         }
     }

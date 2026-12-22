@@ -69,15 +69,18 @@ object AgentLauncher {
         npxArgs: List<String>,
         hideSessionList: Boolean,
         directory: Path = hostDir,
+        profile: AccountProfile? = null,
     ): HostLauncher? = runCatching {
         val windows = System.getProperty("os.name").orEmpty().startsWith("Windows")
-        val launcher = directory.resolve(if (windows) "agent.cmd" else "agent")
+        val base = if (profile == null) "agent" else "agent-${profile.slug}"
+        val launcher = directory.resolve(if (windows) "$base.cmd" else base)
+        val configDir = profile?.resolvedDir()
         val filter = if (hideSessionList) writeFilter(directory) else null
         val nodeArgs = listOfNotNull(filter?.toString()) + npxArgs
         val content = if (windows) {
-            windowsLauncher(runtime.node.toString(), runtime.binDir.toString(), nodeArgs)
+            windowsLauncher(runtime.node.toString(), runtime.binDir.toString(), nodeArgs, configDir)
         } else {
-            posixLauncher(runtime.node.toString(), runtime.binDir.toString(), nodeArgs)
+            posixLauncher(runtime.node.toString(), runtime.binDir.toString(), nodeArgs, configDir)
         }
         replaceIfChanged(launcher, content, executable = true)
         HostLauncher(launcher, hidesSessionList = filter != null)
@@ -127,11 +130,18 @@ object AgentLauncher {
      * `exec`, so the agent replaces the shell and gets the IDE's signals directly.
      * Every value single-quoted: a path may hold spaces or `$`.
      */
-    internal fun posixLauncher(node: String, binDir: String, npxArgs: List<String>): String = buildString {
+    internal fun posixLauncher(
+        node: String,
+        binDir: String,
+        npxArgs: List<String>,
+        configDir: String? = null,
+    ): String = buildString {
         append("#!/bin/sh\n")
         append(HEADER.lines().joinToString("") { "# $it\n" })
         append("PATH=${shQuote(binDir)}:\"\$PATH\"\n")
         append("export PATH\n")
+        // In the script as well as the entry's `env`: the login button is not known to apply `env`.
+        if (configDir != null) append("CLAUDE_CONFIG_DIR=${shQuote(configDir)}\nexport CLAUDE_CONFIG_DIR\n")
         append("exec ${(listOf(node) + npxArgs).joinToString(" ", transform = ::shQuote)} \"\$@\"\n")
     }
 
@@ -143,10 +153,16 @@ object AgentLauncher {
      * `test/session-list-filter.cjs` runs a copy of this form on Windows, where CI has no IDE
      * to build the plugin with: change both together.
      */
-    internal fun windowsLauncher(node: String, binDir: String, npxArgs: List<String>): String = buildString {
+    internal fun windowsLauncher(
+        node: String,
+        binDir: String,
+        npxArgs: List<String>,
+        configDir: String? = null,
+    ): String = buildString {
         append("@echo off\r\n")
         append(HEADER.lines().joinToString("") { "rem $it\r\n" })
         append("set \"PATH=${cmdEscape(binDir)};%PATH%\"\r\n")
+        if (configDir != null) append("set \"CLAUDE_CONFIG_DIR=${cmdEscape(configDir)}\"\r\n")
         append((listOf(node) + npxArgs).joinToString(" ") { "\"${cmdEscape(it)}\"" })
         append(" %*\r\n")
     }
