@@ -111,7 +111,14 @@ class ClaudeAgentProvisioner : ProjectActivity {
             val name = profile.agentName(settings.displayName)
             val dir = profile.resolvedDir()
             val own = AgentLauncher.writeHost(runtime, npxArgs, hideSessionList, profile = profile)
-            val profileEntry = buildEntry(own?.path?.toString(), runtime.node.toString(), npxArgs, runtime.pathWithBinDir(), settings.model, dir)
+            val profileEntry = buildEntry(
+                own?.path?.toString(),
+                runtime.node.toString(),
+                npxArgs,
+                runtime.pathWithBinDir(),
+                settings.model,
+                dir,
+            )
             if (own?.hidesSessionList == true) profileEntry.getAsJsonObject("env").addProperty(HIDE_SESSION_LIST_MARKER, "1")
             write(name, profileEntry, runtime.node.toString()) {
                 "Added \"$name\" to the AI chat agent list. It uses the Claude profile in $dir; " +

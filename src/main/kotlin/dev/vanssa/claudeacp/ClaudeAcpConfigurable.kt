@@ -76,7 +76,7 @@ class ClaudeAcpConfigurable : BoundConfigurable("Subscription ACP Agent") {
             }
             row("Extra profiles:") {
                 textArea()
-                    .rows(3)
+                    .applyToComponent { rows = 3 }
                     .align(AlignX.FILL)
                     .bindText(
                         { settings.profiles.joinToString("\n") { it.encode() } },
